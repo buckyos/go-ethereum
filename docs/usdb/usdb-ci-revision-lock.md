@@ -150,6 +150,18 @@ python3 scripts/usdb/prepare_release.py tag \
 origin、主分支、clean worktree、published HEAD、lock 和 tag 可用性；不会执行 `git pull`、
 rebase、tag 覆盖或远端 tag 删除。
 
+若附注标签已在远端但 Actions 漏掉推送事件，先确认工作流已启用，并检查该标签的 Release Build。
+只在缺少运行时执行第二条命令。已有失败记录时优先重跑原运行的全部任务。
+
+```bash
+REL=usdb-testnet-v1-r29
+gh run list -R buckyos/go-ethereum -w usdb-release-build.yml -b "$REL"
+gh workflow run usdb-release-build.yml -R buckyos/go-ethereum --ref "$REL"
+```
+
+补跑仍使用标签内的依赖锁并执行跨仓 golden 校验。同一标签有成功记录时会拒绝重复构建。
+旧标签若没有手动入口和原始运行，应使用下一发布序号。
+
 ## 本地校验命令
 
 校验 schema 和单元测试：

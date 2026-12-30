@@ -66,6 +66,10 @@ class CiChangeScopeTests(unittest.TestCase):
         self.assertIn("run_cross_repo_golden:\n", fast_workflow)
         self.assertIn("default: false", fast_workflow)
         self.assertIn("run_cross_repo_golden: true", release_workflow)
+        self.assertIn("  workflow_dispatch:", release_workflow)
+        self.assertIn('"$GITHUB_REF" == "refs/tags/$RELEASE_ID"', release_workflow)
+        self.assertIn("actions: read", release_workflow)
+        self.assertIn("status=success&per_page=1", release_workflow)
 
 
 if __name__ == "__main__":
