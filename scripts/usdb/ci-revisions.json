@@ -8,7 +8,7 @@
     "usdb": {
       "repository": "buckyos/usdb",
       "directory": "usdb",
-      "revision": "f2b9f97c22ecc849263a898ef3ecff417b6b5572"
+      "revision": "fef60d0dc4268a6dabd0c66f500da278f9f5e88d"
     },
     "source_dao": {
       "repository": "buckyos/SourceDAO",
