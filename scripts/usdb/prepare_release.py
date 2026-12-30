@@ -316,7 +316,11 @@ def sync_lock(
     go_repository.git("diff", "--check")
     relative_lock = str(lock_path.relative_to(go_repository.path))
     go_repository.git("add", "--", relative_lock)
-    go_repository.git("commit", "-m", "Update USDB CI revision lock", "--", relative_lock)
+    # The pinned repositories own the release notes for their changes.
+    go_repository.git(
+        "commit", "-m", "Update USDB CI revision lock", "-m", "Release-Note: none",
+        "--", relative_lock,
+    )
     committed_revision = go_repository.head()
     print(f"committed_go_ethereum_revision={committed_revision}")
     if push:

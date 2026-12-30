@@ -40,6 +40,10 @@ class PrepareReleaseTests(ReleaseWorkspaceFixture):
             self.run_git(self.go, "log", "-1", "--pretty=%s"),
             "Update USDB CI revision lock",
         )
+        self.assertEqual(
+            self.run_git(self.go, "log", "-1", "--pretty=%b"),
+            "Release-Note: none",
+        )
         release_id = "usdb-testnet-v0-r1"
         PREPARE.create_release_tags(
             self.repositories,
