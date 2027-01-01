@@ -1,0 +1,14 @@
+{
+  "schema_version": "usdb-change-fragment:v1",
+  "change_id": "miner-head-durability-tests",
+  "type": "added",
+  "scopes": ["testing"],
+  "summary": "Exercise local canonical head recovery after abrupt process termination and simulated WAL suffix loss",
+  "details": [
+    "Use isolated LevelDB databases, the mining write path and signed transfers to compare archive and full modes before and after chain repair.",
+    "Include a fixed-iteration benchmark for an extra synchronous test write. Consensus, mining and database write policies are unchanged."
+  ],
+  "operator_actions": [],
+  "compatibility": {"network_reset": false, "data_rebuild": false, "config_change": false, "restart_required": false},
+  "references": []
+}
