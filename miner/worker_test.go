@@ -210,6 +210,16 @@ func newTestWorker(t *testing.T, chainConfig *params.ChainConfig, engine consens
 	return w, backend
 }
 
+func TestUSDBDurabilityHaltRequiresReopen(t *testing.T) {
+	w := &worker{running: 1, startCh: make(chan struct{}, 1), durabilityHaltCh: make(chan struct{}, 1)}
+	w.haltDurability()
+	w.stop()
+	w.start()
+	if w.isRunning() || len(w.startCh) != 0 || len(w.durabilityHaltCh) != 1 {
+		t.Fatal("durability failure must interrupt sealing and prevent automatic resume")
+	}
+}
+
 type stubPayloadBuilder struct {
 	diagnostics  usdb.MinerBuildStatus
 	payload      []byte

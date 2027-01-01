@@ -78,6 +78,9 @@ var (
 	// badBlockKey tracks the list of bad blocks seen by local
 	badBlockKey = []byte("InvalidBlock")
 
+	// USDBDurableHeadKey records activation even if the external checkpoint is lost.
+	USDBDurableHeadKey = []byte("usdb-local-head-v1")
+
 	// uncleanShutdownKey tracks the list of local crashes
 	uncleanShutdownKey = []byte("unclean-shutdown") // config prefix for the db
 

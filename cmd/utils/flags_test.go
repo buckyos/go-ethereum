@@ -113,12 +113,16 @@ func TestBootstrapNodesKeepUnresolvedDNS(t *testing.T) {
 
 func TestSetMinerAppliesUSDBFlags(t *testing.T) {
 	ctx := newCLIContext(t, []cli.Flag{
+		MinerUSDBDurableHeadFlag,
 		MinerUSDBIndexerRPCURLFlag,
 		MinerUSDBIndexerTimeoutFlag,
-	}, "--miner.usdb-indexer.rpcurl", "http://127.0.0.1:8548", "--miner.usdb-indexer.timeout", "4s")
+	}, "--miner.usdb-durable-head", "--miner.usdb-indexer.rpcurl", "http://127.0.0.1:8548", "--miner.usdb-indexer.timeout", "4s")
 
 	cfg := ethconfig.Defaults.Miner
 	setMiner(ctx, &cfg)
+	if !cfg.USDB.DurableHead || ethconfig.Defaults.Miner.USDB.DurableHead {
+		t.Fatal("expected an opt-in durable head")
+	}
 
 	if cfg.USDB.IndexerRPCURL != "http://127.0.0.1:8548" {
 		t.Fatalf("unexpected miner usdb-indexer rpc url: %s", cfg.USDB.IndexerRPCURL)

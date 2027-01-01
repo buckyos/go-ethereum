@@ -60,8 +60,9 @@ const (
 // functionality it also supports batch writes and iterating over the keyspace in
 // binary-alphabetical order.
 type Database struct {
-	fn string      // filename for reporting
-	db *leveldb.DB // LevelDB instance
+	noSync bool
+	fn     string      // filename for reporting
+	db     *leveldb.DB // LevelDB instance
 
 	compTimeMeter      metrics.Meter // Meter for measuring the total time spent in database compaction
 	compReadMeter      metrics.Meter // Meter for measuring the data read during compaction
@@ -145,6 +146,7 @@ func newCustom(file string, namespace string, customize func(options *opt.Option
 	// Assemble the wrapper with all the registered metrics
 	ldb := &Database{
 		fn:       file,
+		noSync:   options.GetNoSync(),
 		db:       db,
 		log:      logger,
 		quitChan: make(chan chan error),
@@ -226,16 +228,20 @@ func (db *Database) Delete(key []byte) error {
 // database until a final write is called.
 func (db *Database) NewBatch() ethdb.Batch {
 	return &batch{
-		db: db.db,
-		b:  new(leveldb.Batch),
+		path:   db.fn,
+		noSync: db.noSync,
+		db:     db.db,
+		b:      new(leveldb.Batch),
 	}
 }
 
 // NewBatchWithSize creates a write-only database batch with pre-allocated buffer.
 func (db *Database) NewBatchWithSize(size int) ethdb.Batch {
 	return &batch{
-		db: db.db,
-		b:  leveldb.MakeBatch(size),
+		path:   db.fn,
+		noSync: db.noSync,
+		db:     db.db,
+		b:      leveldb.MakeBatch(size),
 	}
 }
 
@@ -486,9 +492,11 @@ func (db *Database) meter(refresh time.Duration) {
 // batch is a write-only leveldb batch that commits changes to its host database
 // when Write is called. A batch cannot be used concurrently.
 type batch struct {
-	db   *leveldb.DB
-	b    *leveldb.Batch
-	size int
+	path   string
+	noSync bool
+	db     *leveldb.DB
+	b      *leveldb.Batch
+	size   int
 }
 
 // Put inserts the given value into the batch for later committing.

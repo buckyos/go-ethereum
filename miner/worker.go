@@ -280,6 +280,7 @@ type worker struct {
 	taskCh             chan *task
 	resultCh           chan *types.Block
 	startCh            chan struct{}
+	durabilityHaltCh   chan struct{}
 	exitCh             chan struct{}
 	resubmitIntervalCh chan time.Duration
 	resubmitAdjustCh   chan *intervalAdjust
@@ -304,7 +305,7 @@ type worker struct {
 	snapshotState    *state.StateDB
 
 	// atomic status counters
-	running int32 // The indicator whether the consensus engine is running or not.
+	running int32 // 1 running, 0 stopped, -1 halted until database reopen.
 	newTxs  int32 // New arrival transaction count since last sealing work submitting.
 
 	// A failed USDB work build must poll external state until it recovers.
@@ -372,6 +373,7 @@ func newWorker(config *Config, chainConfig *params.ChainConfig, engine consensus
 		resultCh:           make(chan *types.Block, resultQueueSize),
 		exitCh:             make(chan struct{}),
 		startCh:            make(chan struct{}, 1),
+		durabilityHaltCh:   make(chan struct{}, 1),
 		resubmitIntervalCh: make(chan time.Duration),
 		resubmitAdjustCh:   make(chan *intervalAdjust, resubmitAdjustChanSize),
 		usdbStateChangeCh:  make(chan struct{}, 1),
@@ -501,14 +503,27 @@ func (w *worker) pendingBlockAndReceipts() (*types.Block, types.Receipts) {
 
 // start sets the running status as 1 and triggers new work submitting.
 func (w *worker) start() {
-	atomic.StoreInt32(&w.running, 1)
+	if !atomic.CompareAndSwapInt32(&w.running, 0, 1) && !w.isRunning() {
+		log.Error("Cannot restart USDB mining until the database is reopened")
+		return
+	}
 	w.startCh <- struct{}{}
 }
 
 // stop sets the running status as 0.
 func (w *worker) stop() {
-	atomic.StoreInt32(&w.running, 0)
+	atomic.CompareAndSwapInt32(&w.running, 1, 0)
 	w.recordUSDBSealingWork(nil, nil)
+}
+
+// A downloader resume or manual stop/start must not clear a failed barrier.
+func (w *worker) haltDurability() {
+	atomic.StoreInt32(&w.running, -1)
+	w.recordUSDBSealingWork(nil, nil)
+	select {
+	case w.durabilityHaltCh <- struct{}{}:
+	default:
+	}
 }
 
 // isRunning returns an indicator whether worker is running or not.
@@ -857,6 +872,9 @@ func (w *worker) taskLoop() {
 	for {
 		select {
 		case task := <-w.taskCh:
+			if atomic.LoadInt32(&w.running) < 0 {
+				continue
+			}
 			if w.newTaskHook != nil {
 				w.newTaskHook(task)
 			}
@@ -885,6 +903,8 @@ func (w *worker) taskLoop() {
 			} else {
 				w.recordUSDBSealingWork(task.block, task.usdbBuild)
 			}
+		case <-w.durabilityHaltCh:
+			interrupt()
 		case <-w.exitCh:
 			interrupt()
 			return
@@ -945,9 +965,18 @@ func (w *worker) resultLoop() {
 				logs = append(logs, receipt.Logs...)
 			}
 			// Commit block and state to database.
-			_, err := w.chain.WriteBlockAndSetHead(block, receipts, logs, task.state, true)
+			status, err := w.chain.WriteBlockAndSetHead(block, receipts, logs, task.state, true)
 			if err != nil {
-				log.Error("Failed writing block to chain", "err", err)
+				if errors.Is(err, core.ErrUSDBHeadDurability) {
+					w.haltDurability()
+					log.Error("USDB mining halted pending storage review", "err", err)
+				} else {
+					log.Error("Failed writing block to chain", "err", err)
+				}
+				continue
+			}
+			if status != core.CanonStatTy && w.chainConfig.USDB != nil {
+				log.Info("Sealed USDB block did not become canonical", "number", block.Number(), "hash", hash)
 				continue
 			}
 			log.Info("Successfully sealed new block", "number", block.Number(), "sealhash", sealhash, "hash", hash,

@@ -60,6 +60,7 @@ type Config struct {
 // USDBConfig contains USDB mining settings and explicit usdb-indexer access.
 // ChainConfig, not this structure, decides whether USDB consensus is active.
 type USDBConfig struct {
+	DurableHead bool `toml:",omitempty"` // Require synchronous local archive head publication
 	// IndexerRPCURL points to the local usdb-indexer JSON-RPC endpoint used by the miner.
 	IndexerRPCURL string `toml:",omitempty"`
 	// IndexerQueryTimeout bounds one current-state payload build against usdb-indexer.

@@ -138,6 +138,7 @@ var (
 		utils.MinerUSDBIndexerRPCURLFlag,
 		utils.MinerUSDBIndexerTimeoutFlag,
 		utils.MinerUSDBAnchorGapFlag,
+		utils.MinerUSDBDurableHeadFlag,
 		utils.NATFlag,
 		utils.NoDiscoverFlag,
 		utils.DiscoveryV5Flag,

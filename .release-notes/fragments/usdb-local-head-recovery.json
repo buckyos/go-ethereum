@@ -1,0 +1,17 @@
+{
+  "schema_version": "usdb-change-fragment:v1",
+  "change_id": "usdb-local-head-recovery",
+  "type": "fixed",
+  "scopes": ["node-runtime", "testing"],
+  "summary": "Add synchronous local archive head publication and recover USDB full nodes from the latest retained state after a crash",
+  "details": [
+    "The opt-in miner.usdb-durable-head flag synchronizes LevelDB journals and head indexes, persists an independent checkpoint and checks it before automatic head repair. A failed durability barrier halts mining.",
+    "Full-sync USDB nodes without a fast-sync pivot can rebuild stale snapshot caches from the last available trie. An empty receipt list alone no longer triggers a legacy migration warning.",
+    "Includes an opt-in VM interruption test with signed transactions and externally observable block hashes."
+  ],
+  "operator_actions": [
+    "Use the matching node kit for automatic selection on archive first nodes. Preserve the database and checkpoint together if validation fails. Verify the storage stack honors flushes."
+  ],
+  "compatibility": {"network_reset": false, "data_rebuild": false, "config_change": false, "restart_required": true},
+  "references": []
+}

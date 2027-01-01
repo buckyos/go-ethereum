@@ -122,6 +122,7 @@ const (
 // CacheConfig contains the configuration values for the trie caching/pruning
 // that's resident in a blockchain.
 type CacheConfig struct {
+	USDBDurableHead     string        // Optional path for locally sealed archive head checkpoints
 	TrieCleanLimit      int           // Memory allowance (MB) to use for caching trie nodes in memory
 	TrieCleanJournal    string        // Disk journal for saving clean cache entries.
 	TrieCleanRejournal  time.Duration // Time interval to dump clean cache to disk periodically
@@ -271,6 +272,9 @@ func NewBlockChain(db ethdb.Database, cacheConfig *CacheConfig, chainConfig *par
 	bc.currentFinalizedBlock.Store(nilBlock)
 	bc.currentSafeBlock.Store(nilBlock)
 
+	if err := bc.checkUSDBHead(); err != nil {
+		return nil, err
+	}
 	// Initialize the chain with ancient data if it isn't empty.
 	var txIndexBlock uint64
 
@@ -296,6 +300,14 @@ func NewBlockChain(db ethdb.Database, cacheConfig *CacheConfig, chainConfig *par
 		var diskRoot common.Hash
 		if bc.cacheConfig.SnapshotLimit > 0 {
 			diskRoot = rawdb.ReadSnapshotRoot(bc.db)
+		}
+		if chainConfig.USDB != nil && diskRoot != (common.Hash{}) && !bc.cacheConfig.TrieDirtyDisabled && rawdb.ReadLastPivotNumber(bc.db) == nil {
+			// The snapshot is a derived cache. A stale base behind the last
+			// committed trie must not force a full-sync USDB node through the
+			// freezer back to genesis. A mismatched snapshot will rebuild.
+			log.Warn("USDB head state missing, seeking most recent retained trie", "number", head.NumberU64(), "snaproot", diskRoot)
+			rawdb.DeleteSnapshotRecoveryNumber(bc.db)
+			diskRoot = common.Hash{}
 		}
 		if diskRoot != (common.Hash{}) {
 			log.Warn("Head state missing, repairing", "number", head.Number(), "hash", head.Hash(), "snaproot", diskRoot)
@@ -808,6 +820,13 @@ func (bc *BlockChain) ExportN(w io.Writer, first uint64, last uint64) error {
 //
 // Note, this function assumes that the `mu` mutex is held!
 func (bc *BlockChain) writeHeadBlock(block *types.Block) {
+	if err := bc.headBatch(block).Write(); err != nil {
+		log.Crit("Failed to update chain indexes and markers", "err", err)
+	}
+	bc.publishHead(block)
+}
+
+func (bc *BlockChain) headBatch(block *types.Block) ethdb.Batch {
 	// Add the block to the canonical chain number scheme and mark as the head
 	batch := bc.db.NewBatch()
 	rawdb.WriteHeadHeaderHash(batch, block.Hash())
@@ -816,10 +835,10 @@ func (bc *BlockChain) writeHeadBlock(block *types.Block) {
 	rawdb.WriteTxLookupEntriesByBlock(batch, block)
 	rawdb.WriteHeadBlockHash(batch, block.Hash())
 
-	// Flush the whole batch into the disk, exit the node if failed
-	if err := batch.Write(); err != nil {
-		log.Crit("Failed to update chain indexes and markers", "err", err)
-	}
+	return batch
+}
+
+func (bc *BlockChain) publishHead(block *types.Block) {
 	// Update all in-memory chain markers in the last step
 	bc.hc.SetCurrentHeader(block.Header())
 
@@ -1337,12 +1356,15 @@ func (bc *BlockChain) WriteBlockAndSetHead(block *types.Block, receipts []*types
 	}
 	defer bc.chainmu.Unlock()
 
-	return bc.writeBlockAndSetHead(block, receipts, logs, state, emitHeadEvent)
+	if bc.insertStopped() {
+		return NonStatTy, errChainStopped
+	}
+	return bc.writeBlockAndSetHead(block, receipts, logs, state, emitHeadEvent, bc.cacheConfig.USDBDurableHead != "")
 }
 
 // writeBlockAndSetHead is the internal implementation of WriteBlockAndSetHead.
 // This function expects the chain mutex to be held.
-func (bc *BlockChain) writeBlockAndSetHead(block *types.Block, receipts []*types.Receipt, logs []*types.Log, state *state.StateDB, emitHeadEvent bool) (status WriteStatus, err error) {
+func (bc *BlockChain) writeBlockAndSetHead(block *types.Block, receipts []*types.Receipt, logs []*types.Log, state *state.StateDB, emitHeadEvent, durable bool) (status WriteStatus, err error) {
 	if err := bc.writeBlockWithState(block, receipts, state); err != nil {
 		return NonStatTy, err
 	}
@@ -1362,9 +1384,16 @@ func (bc *BlockChain) writeBlockAndSetHead(block *types.Block, receipts []*types
 	} else {
 		status = SideStatTy
 	}
-	// Set new head.
+	// Only the local miner requests durability. Peer imports keep ordinary batching.
 	if status == CanonStatTy {
-		bc.writeHeadBlock(block)
+		if durable {
+			if err := bc.persistUSDBHead(block); err != nil {
+				bc.StopInsert()
+				return NonStatTy, fmt.Errorf("%w: block %d (%s): %v", ErrUSDBHeadDurability, block.NumberU64(), block.Hash(), err)
+			}
+		} else {
+			bc.writeHeadBlock(block)
+		}
 	}
 	bc.futureBlocks.Remove(block.Hash())
 
@@ -1709,7 +1738,7 @@ func (bc *BlockChain) insertChain(chain types.Blocks, verifySeals, setHead bool)
 			// Don't set the head, only insert the block
 			err = bc.writeBlockWithState(block, receipts, statedb)
 		} else {
-			status, err = bc.writeBlockAndSetHead(block, receipts, logs, statedb, false)
+			status, err = bc.writeBlockAndSetHead(block, receipts, logs, statedb, false, false)
 		}
 		atomic.StoreUint32(&followupInterrupt, 1)
 		if err != nil {

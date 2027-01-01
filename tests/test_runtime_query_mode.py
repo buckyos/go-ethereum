@@ -10,6 +10,8 @@ class RuntimeQueryModeTest(RuntimeGuardFixture):
     def test_role_and_query_policy_are_independent(self) -> None:
         cases = [
             ({}, "full", False, False),
+            ({"USDB_NODE_ROLE": "miner", "USDB_MINER_ADDRESS": "0x" + "12" * 20,
+              "USDB_CHAIN_GCMODE": "archive", "USDB_MINER_DURABLE_HEAD": "1"}, "archive", False, True),
             ({"USDB_MINER_ANCHOR_GAP": "0"}, "full", False, False),
             ({"USDB_MINER_ANCHOR_GAP": "2"}, "full", False, False),
             ({"USDB_NODE_ROLE": "miner", "USDB_MINER_ADDRESS": "0x" + "12" * 20}, "full", False, True),
@@ -27,6 +29,7 @@ class RuntimeQueryModeTest(RuntimeGuardFixture):
                 argv = json.loads(self.events.read_text().splitlines()[-1])["argv"]
                 self.assertEqual(argv.count("--miner.usdb-anchor-gap"), 1)
                 self.assertEqual(argv[argv.index("--miner.usdb-anchor-gap") + 1], settings.get("USDB_MINER_ANCHOR_GAP", "2"))
+                self.assertEqual(argv.count("--miner.usdb-durable-head"), int(settings.get("USDB_MINER_DURABLE_HEAD", "0")))
                 self.assertEqual(argv.count("--gcmode"), 1)
                 self.assertEqual(argv[argv.index("--gcmode") + 1], mode)
                 self.assertEqual("debug" in argv[argv.index("--http.api") + 1].split(","), debug)
@@ -41,6 +44,10 @@ class RuntimeQueryModeTest(RuntimeGuardFixture):
             {"USDB_CHAIN_EXTRA_ARGS": "--miner.usdb-anchor-gap=0"},
             {"USDB_CHAIN_GCMODE": "snap"}, {"USDB_CHAIN_TRACING": "true"},
             {"USDB_CHAIN_EXTRA_ARGS": "--gcmode"},
+            {"USDB_MINER_DURABLE_HEAD": "1", "USDB_CHAIN_GCMODE": "archive"},
+            {"USDB_MINER_DURABLE_HEAD": "2"},
+            {"USDB_MINER_DURABLE_HEAD": "1", "USDB_NODE_ROLE": "miner", "USDB_MINER_ADDRESS": "0x" + "12" * 20},
+            {"USDB_CHAIN_EXTRA_ARGS": "--miner.usdb-durable-head"},
             {"USDB_CHAIN_EXTRA_ARGS": "--gcmode=archive --gcmode full"},
             {"USDB_CHAIN_GCMODE": "full", "USDB_CHAIN_EXTRA_ARGS": "--gcmode archive"},
             {"USDB_HTTP_APIS": "eth, debug"}, {"USDB_WS_APIS": "eth,debug", "USDB_CHAIN_TRACING": "1"},

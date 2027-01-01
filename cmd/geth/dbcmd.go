@@ -800,33 +800,19 @@ func dbHasLegacyReceipts(db ethdb.Database, firstIdx uint64) (bool, uint64, erro
 	if firstIdx >= numAncients {
 		return false, firstIdx, nil
 	}
-	var (
-		legacy       bool
-		blob         []byte
-		emptyRLPList = []byte{192}
-	)
-	// Find first block with non-empty receipt, only if
-	// the index is not already provided.
-	if firstIdx == 0 {
-		for i := uint64(0); i < numAncients; i++ {
-			blob, err = db.Ancient("receipts", i)
-			if err != nil {
-				return false, 0, err
-			}
-			if len(blob) == 0 {
-				continue
-			}
-			if !bytes.Equal(blob, emptyRLPList) {
-				firstIdx = i
-				break
-			}
+	// A genesis-only freezer after crash recovery, or even a long sequence
+	// of empty USDB blocks, has no receipt from which to infer a format.
+	// An empty RLP list decodes successfully as *every* receipt version.
+	for i := firstIdx; i < numAncients; i++ {
+		blob, err := db.Ancient("receipts", i)
+		if err != nil {
+			return false, i, err
 		}
+		if len(blob) == 0 || bytes.Equal(blob, []byte{0xc0}) {
+			continue
+		}
+		legacy, err := types.IsLegacyStoredReceipts(blob)
+		return legacy, i, err
 	}
-	// Is first non-empty receipt legacy?
-	first, err := db.Ancient("receipts", firstIdx)
-	if err != nil {
-		return false, 0, err
-	}
-	legacy, err = types.IsLegacyStoredReceipts(first)
-	return legacy, firstIdx, err
+	return false, firstIdx, nil
 }

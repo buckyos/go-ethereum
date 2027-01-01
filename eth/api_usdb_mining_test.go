@@ -1,6 +1,8 @@
 package eth
 
 import (
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/consensus/ethash"
@@ -12,6 +14,48 @@ import (
 	"github.com/ethereum/go-ethereum/params"
 	"github.com/ethereum/go-ethereum/rpc"
 )
+
+func TestUSDBDurableArchiveStartup(t *testing.T) {
+	root := t.TempDir()
+	for _, damaged := range []bool{false, true} {
+		stack, err := node.New(&node.Config{DataDir: root, P2P: p2p.Config{NoDial: true, NoDiscovery: true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		config := ethconfig.Defaults
+		config.Genesis = core.DefaultUSDBGenesisBlock()
+		config.Ethash.PowMode = ethash.ModeFake
+		config.Ethash.DatasetDir = t.TempDir()
+		config.NoPruning = true
+		config.Miner.USDB.DurableHead = true
+		if damaged {
+			if err := os.WriteFile(stack.ResolvePath("usdb-local-head.json"), []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		backend, err := New(stack, &config)
+		if damaged {
+			stack.Close()
+			if !errors.Is(err, core.ErrUSDBHeadDurability) {
+				t.Fatalf("expected checkpoint refusal, got %v", err)
+			}
+			return
+		}
+		if err != nil {
+			stack.Close()
+			t.Fatal(err)
+		}
+		if err := stack.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if backend.BlockChain().CurrentBlock().NumberU64() != 0 {
+			t.Fatal("unexpected genesis")
+		}
+		if err := stack.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestUSDBMiningWorkStatusRPCWithoutIndexer(t *testing.T) {
 	stack, err := node.New(&node.Config{DataDir: t.TempDir(), P2P: p2p.Config{NoDial: true, NoDiscovery: true}})

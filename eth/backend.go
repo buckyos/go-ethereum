@@ -207,6 +207,13 @@ func New(stack *node.Node, config *ethconfig.Config) (*Ethereum, error) {
 			Preimages:           config.Preimages,
 		}
 	)
+	if config.Miner.USDB.DurableHead {
+		path := stack.ResolvePath("usdb-local-head.json")
+		if chainConfig.USDB == nil || !config.NoPruning || path == "" {
+			return nil, errors.New("miner.usdb-durable-head requires a persistent USDB archive node")
+		}
+		cacheConfig.USDBDurableHead = path
+	}
 	eth.blockchain, err = core.NewBlockChain(chainDb, cacheConfig, chainConfig, eth.engine, vmConfig, eth.shouldPreserve, &config.TxLookupLimit)
 	if err != nil {
 		return nil, err

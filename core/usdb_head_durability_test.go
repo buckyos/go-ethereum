@@ -42,7 +42,12 @@ func openHeadDB(t testing.TB, root string) (*leveldb.Database, ethdb.Database) {
 
 func openHeadChain(t testing.TB, db ethdb.Database, engine *ethash.Ethash, archive bool) *BlockChain {
 	t.Helper()
-	cfg := &CacheConfig{TrieCleanLimit: 16, TrieDirtyLimit: 16, TrieDirtyDisabled: archive, TrieTimeLimit: time.Hour, SnapshotLimit: 16, SnapshotWait: true}
+	return openHeadChainWithCheckpoint(t, db, engine, archive, "")
+}
+
+func openHeadChainWithCheckpoint(t testing.TB, db ethdb.Database, engine *ethash.Ethash, archive bool, checkpoint string) *BlockChain {
+	t.Helper()
+	cfg := &CacheConfig{USDBDurableHead: checkpoint, TrieCleanLimit: 16, TrieDirtyLimit: 16, TrieDirtyDisabled: archive, TrieTimeLimit: time.Hour, SnapshotLimit: 16, SnapshotWait: true}
 	bc, err := NewBlockChain(db, cfg, params.TestChainConfig, engine, vm.Config{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +110,7 @@ func syncTestHead(t testing.TB, kv *leveldb.Database, block *types.Block) {
 type headExperiment struct {
 	name                                             string
 	archive, clean, barrier, dropTail, snapshotAtOne bool
+	usdbFull                                         bool
 	stored, recovered                                uint64
 }
 
@@ -116,6 +122,7 @@ func TestUSDBHeadDurability(t *testing.T) {
 		{name: "full-stop", clean: true, snapshotAtOne: true, stored: 4, recovered: 4},
 		{name: "full-kill", snapshotAtOne: true, stored: 4, recovered: 1},
 		{name: "full-kill-genesis-snapshot", stored: 4, recovered: 0},
+		{name: "full-usdb-latest-trie", usdbFull: true, stored: 4, recovered: 1},
 		{name: "full-kill-sync-only", barrier: true, snapshotAtOne: true, stored: 4, recovered: 1},
 		{name: "archive-stop", archive: true, clean: true, stored: 4, recovered: 4},
 		{name: "archive-kill", archive: true, stored: 4, recovered: 4},
@@ -222,7 +229,18 @@ func TestUSDBHeadDurability(t *testing.T) {
 			if tc.dropTail && (rawdb.ReadBlock(db, common.BytesToHash(tip), 4) != nil || rawdb.ReadCanonicalHash(db, 4) != (common.Hash{})) {
 				t.Fatal("lost suffix unexpectedly present")
 			}
-			bc := openHeadChain(t, db, engine, tc.archive)
+			var bc *BlockChain
+			if tc.usdbFull {
+				config := *params.TestChainConfig
+				config.USDB = params.USDBChainConfig.USDB
+				cfg := &CacheConfig{TrieCleanLimit: 16, TrieDirtyLimit: 16, SnapshotLimit: 16, SnapshotWait: true}
+				bc, err = NewBlockChain(db, cfg, &config, engine, vm.Config{}, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				bc = openHeadChain(t, db, engine, tc.archive)
+			}
 			defer bc.Stop()
 			head := bc.CurrentBlock()
 			t.Logf("test sync=%d (%s), raw H/B/F=%d/%d/%d (%s), reopened H/B/F=%d/%d/%d (%s)",
@@ -275,15 +293,23 @@ func restoreHeadWAL(t *testing.T, root string) {
 // Measure on the intended filesystem with a fixed iteration count, e.g.
 // -benchtime=256x. Each iteration reexecutes a transfer and writes its head.
 func BenchmarkUSDBArchiveHead(b *testing.B) {
-	for _, interval := range []int{0, 8, 1} {
-		b.Run(fmt.Sprintf("sync-every-%d", interval), func(b *testing.B) {
+	for _, interval := range []int{0, 8, 1, -1} {
+		name := fmt.Sprintf("sync-every-%d", interval)
+		if interval == -1 {
+			name = "durable-local-head"
+		}
+		b.Run(name, func(b *testing.B) {
 			b.StopTimer()
 			engine := ethash.NewFullFaker()
 			defer engine.Close()
-			kv, db := openHeadDB(b, b.TempDir())
+			root := b.TempDir()
+			kv, db := openHeadDB(b, root)
 			defer db.Close()
 			bc, blocks := headFixture(b, db, engine, true, b.N)
 			defer bc.Stop()
+			if interval == -1 {
+				bc.cacheConfig.USDBDurableHead = filepath.Join(root, "checkpoint.json")
+			}
 			b.ResetTimer()
 			b.StartTimer()
 			for _, block := range blocks {

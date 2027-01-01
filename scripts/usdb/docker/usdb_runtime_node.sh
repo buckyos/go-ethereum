@@ -146,6 +146,18 @@ args=(
   --ethash.usdb-indexer.timeout "${USDB_INDEXER_QUERY_TIMEOUT:-5s}"
 )
 
+case "${USDB_MINER_DURABLE_HEAD-0}" in
+  0) ;;
+  1)
+    if [[ "${role}" != miner || "${state_mode}" != archive ]]; then
+      echo "USDB_MINER_DURABLE_HEAD requires an archive miner" >&2
+      exit 1
+    fi
+    args+=(--miner.usdb-durable-head)
+    ;;
+  *) echo "USDB_MINER_DURABLE_HEAD must be 0 or 1" >&2; exit 1 ;;
+esac
+
 if [[ -n "${USDB_NAT:-}" ]]; then
   args+=(--nat "${USDB_NAT}")
 fi

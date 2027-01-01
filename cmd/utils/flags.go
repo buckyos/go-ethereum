@@ -589,6 +589,11 @@ var (
 		Usage:    "Timeout for one usdb-indexer reward payload build query",
 		Category: flags.MinerCategory,
 	}
+	MinerUSDBDurableHeadFlag = &cli.BoolFlag{
+		Name:     "miner.usdb-durable-head",
+		Usage:    "Synchronize locally sealed canonical USDB blocks before publication (archive only)",
+		Category: flags.MinerCategory,
+	}
 	MinerUSDBAnchorGapFlag = &cli.Uint64Flag{
 		Name:     "miner.usdb-anchor-gap",
 		Usage:    "Preferred BTC block gap for USDB mining (local policy; 0 selects latest; may yield to parent anchor and age limits)",
@@ -1734,6 +1739,9 @@ func setMiner(ctx *cli.Context, cfg *miner.Config) {
 	}
 	if ctx.IsSet(MinerUSDBIndexerTimeoutFlag.Name) {
 		cfg.USDB.IndexerQueryTimeout = ctx.Duration(MinerUSDBIndexerTimeoutFlag.Name)
+	}
+	if ctx.IsSet(MinerUSDBDurableHeadFlag.Name) {
+		cfg.USDB.DurableHead = ctx.Bool(MinerUSDBDurableHeadFlag.Name)
 	}
 	if ctx.IsSet(MinerUSDBAnchorGapFlag.Name) {
 		gap := ctx.Uint64(MinerUSDBAnchorGapFlag.Name)
